@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `pg:restore` rake task to restore the newest postgres dump, or a specific one via `DUMP_FILE`, in a single transaction (production requires `DISABLE_DATABASE_ENVIRONMENT_CHECK=1`)
+
 ## [1.2.0] - 2026-09-18
 
 ### Added
