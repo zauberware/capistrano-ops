@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'shellwords'
+
 module PostgresHelper
   def configs
     @configs ||= {
@@ -56,6 +58,51 @@ module PostgresHelper
     commandlist << "cd #{backup_path}"
     commandlist << "pg_dump --no-acl --no-owner #{options.join} > #{filename}"
     commandlist.join(' && ')
+  end
+
+  def dump_files(backup_path)
+    Dir.glob(File.join(backup_path, '*.dump')).sort_by { |f| [File.mtime(f), f] }.reverse
+  end
+
+  def find_dump(backup_path, name = nil)
+    return dump_files(backup_path).first if name.blank?
+
+    [name, File.join(backup_path, name)].find { |path| File.file?(path) }
+  end
+
+  def restore_cmd(settings, dump_file)
+    options = []
+    options << " -d #{settings[:database]}" if settings[:database].present?
+    options << " -U #{settings[:username]}" if settings[:username].present?
+    options << " -h #{settings[:hostname]}" if settings[:hostname].present?
+    options << " -p #{settings[:portnumber]}" if settings[:portnumber].present?
+
+    # pg:dump writes plain SQL without DROP statements, so the public schema is reset first;
+    # --single-transaction rolls that reset back if any statement of the dump fails.
+    commandlist = []
+    commandlist << "export PGPASSWORD='#{settings[:password]}'"
+    commandlist << "psql -v ON_ERROR_STOP=1 --single-transaction --quiet --output=/dev/null#{options.join} " \
+                   "-c 'SET client_min_messages TO warning' -c 'DROP SCHEMA IF EXISTS public CASCADE' -c 'CREATE SCHEMA public' " \
+                   "-f #{Shellwords.escape(dump_file)}"
+    commandlist.join(' && ')
+  end
+
+  def restore_database(settings, name = nil)
+    backup_path = settings[:backup_path]
+    database = settings[:database]
+    dump_file = find_dump(backup_path, name)
+
+    if dump_file.nil?
+      puts(name.present? ? "restore: dump #{name} not found" : "restore: no dump found in #{backup_path}")
+      available = dump_files(backup_path)
+      puts "Available dumps in #{backup_path}:", *available.map { |f| "  #{File.basename(f)}" } if available.any?
+      return false
+    end
+
+    puts "Restoring #{dump_file} into #{database}..."
+    result = system(restore_cmd(settings, dump_file))
+    puts result ? "Restore finished: #{database} restored from #{File.basename(dump_file)}" : "Restore failed: #{database} was left unchanged"
+    result
   end
 
   def size_str(size)

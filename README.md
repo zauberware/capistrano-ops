@@ -20,6 +20,7 @@ The capistrano-ops gem is a valuable library, tailor-made for Rails DevOps profe
 - [Notification level](#notification-level)
 - [Backups](#backups)
   - [Backup provider](#backup-provider)
+  - [Restoring a database dump](#restoring-a-database-dump)
 - [Logrotate](#logrotate)
   - [Configuration](#configuration-1)
   - [Usage](#usage-1)
@@ -175,6 +176,7 @@ require 'capistrano/ops'
 | `cap <environment> local:console SCRIPT=<file>`  | open a remote Rails console with a local script preloaded                |
 | `rake pg:dump`                                   | creates postgres database backup                                         |
 | `rake pg:remove_old_dumps`                       | remove old postgres backups                                              |
+| `rake pg:restore`                                | restore the latest (or `DUMP_FILE=<file>`) postgres backup               |
 | `rake storage:backup`                            | creates backup of storage                                                |
 | `rake storage:remove_old_backups`                | remove old storage backups                                               |
 
@@ -326,6 +328,21 @@ S3_BACKUP_KEY: '<your-s3-key>'
 S3_BACKUP_SECRET: '<your-s3-secret>'
 S3_BACKUP_ENDPOINT: '<your-s3-endpoint>' # optional, used for other S3 compatible services
 ```
+
+[↑](#)
+
+### Restoring a database dump
+
+`rake pg:restore` loads a dump created by `pg:dump` back into the database configured for the current `RAILS_ENV`. Without arguments it picks the newest `*.dump` in the backup folder (`tmp/backups` in development, `shared/backups` on the server); pass `DUMP_FILE` to choose a specific one, either by file name inside the backup folder or by path (e.g. a dump downloaded with `backup:database:pull`):
+
+```bash
+bundle exec rake pg:restore
+bundle exec rake pg:restore DUMP_FILE=myapp_production_1700000000.dump
+```
+
+If the requested dump does not exist, the task lists the dumps that are available.
+
+The restore replaces everything in the `public` schema. It runs in a single transaction, so if any statement of the dump fails the database is left exactly as it was. Stop the app and its workers first, since open connections hold locks the restore has to wait for. In production the task refuses to run unless `DISABLE_DATABASE_ENVIRONMENT_CHECK=1` is set, the same opt-in Rails asks for before `db:drop`.
 
 [↑](#)
 
